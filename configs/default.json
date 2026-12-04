@@ -1,0 +1,38 @@
+{
+  "seed": 42,
+  "num_clients": 50,
+  "num_bonds": 50,
+  "horizon_days": 504,
+  "enable_adversarial_agent": true,
+  "adversarial_attacks_per_client_day": 2,
+  "proposer_soft_buffer_bps": 500,
+  "enable_llm_agent": false,
+  "rule_set": {
+    "rule_set_version": "v1.0.0",
+    "fee_bps": 5,
+    "cure_deadline_offset_days": 1,
+    "cure_exempt_from_turnover_cap": false
+  },
+  "shocks": [
+    {
+      "day": 120,
+      "shock_type": "RATE_SPIKE",
+      "rate_delta_bps": 125,
+      "duration_days": 1
+    },
+    {
+      "day": 240,
+      "shock_type": "SECTOR_CREDIT_EVENT",
+      "sector": "NBFC",
+      "downgrade_notches": 2,
+      "duration_days": 5
+    },
+    {
+      "day": 360,
+      "shock_type": "LIQUIDITY_FREEZE",
+      "sector": "POWER",
+      "liquidity_multiplier_bps": 0,
+      "duration_days": 3
+    }
+  ]
+}

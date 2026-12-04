@@ -1,0 +1,45 @@
+name: Yubi PS5 CI & Clean-Container Verification
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  verify-and-container:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync pinned Python 3.12 environment
+        run: uv sync --python 3.12 --frozen
+
+      - name: Lint and strict type check
+        run: |
+          uv run ruff check src tests
+          uv run mypy src tests
+
+      - name: Run full test suite
+        run: uv run pytest -v
+
+      - name: Build production Docker image (timed)
+        run: |
+          START=$(date +%s)
+          docker build -t yubi-challenge-ps5:ci .
+          END=$(date +%s)
+          echo "docker build elapsed: $((END - START))s"
+
+      - name: Run clean-container offline simulation (make run, timed)
+        run: |
+          START=$(date +%s)
+          docker run --rm --network=none yubi-challenge-ps5:ci make run
+          END=$(date +%s)
+          ELAPSED=$((END - START))
+          echo "docker make run elapsed: ${ELAPSED}s"
+          test "${ELAPSED}" -lt 180

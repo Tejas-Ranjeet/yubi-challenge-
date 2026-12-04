@@ -1,0 +1,37 @@
+[project]
+name = "yubi-challenge-ps5"
+version = "0.1.0"
+description = "Autonomous Portfolio Management System for Indian Corporate Bonds (Yubi Challenge PS5)"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "pydantic==2.10.6",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.127.9",
+    "mypy==1.15.0",
+    "pytest==8.3.5",
+    "ruff==0.9.10",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+explicit_package_bases = true
+mypy_path = "."
+packages = ["src", "tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
