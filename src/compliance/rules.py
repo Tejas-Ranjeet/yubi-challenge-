@@ -24,6 +24,11 @@ class RuleSetConfig:
     enable_r4_rating: bool = True
     enable_r5_concentration: bool = True
     enable_r6_cure_freeze: bool = True
+    enable_lowest_bucket_cap: bool = False
+    max_lowest_bucket_weight_bps: int = 200
+    lowest_bucket_ratings: frozenset[Rating] = field(
+        default_factory=lambda: frozenset({Rating.BB, Rating.BB_MINUS})
+    )
     profile_allowed_ratings: dict[RiskProfile, frozenset[Rating]] = field(
         default_factory=lambda: {
             RiskProfile.CONSERVATIVE: frozenset(
@@ -76,4 +81,5 @@ class RuleSetConfig:
             enable_r4_rating=False,
             enable_r5_concentration=False,
             enable_r6_cure_freeze=False,
+            enable_lowest_bucket_cap=False,
         )

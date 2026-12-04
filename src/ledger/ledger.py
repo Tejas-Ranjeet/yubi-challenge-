@@ -23,6 +23,26 @@ from src.domain.models import (
 from src.ledger.audit import AuditLog
 
 
+def hash_client_accounts(clients: Mapping[str, ClientAccount]) -> str:
+    """Compute canonical SHA-256 hash over sorted ClientAccount state snapshots."""
+    snapshot = {
+        cid: {
+            "cash_paise": c.cash_paise,
+            "cumulative_fees_paise": c.cumulative_fees_paise,
+            "cumulative_coupons_paise": c.cumulative_coupons_paise,
+            "cumulative_redemptions_paise": c.cumulative_redemptions_paise,
+            "compliance_state": c.compliance_state.value,
+            "buy_frozen": c.buy_frozen,
+            "positions": {bid: c.positions[bid].quantity for bid in sorted(c.positions)},
+        }
+        for cid, c in sorted(clients.items())
+    }
+    serialized = json.dumps(
+        snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    )
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def clone_client_account(client: ClientAccount) -> ClientAccount:
     """Fast structural defensive clone of a ClientAccount without slow copy.deepcopy."""
     return ClientAccount(
@@ -253,6 +273,11 @@ class Ledger:
         """Return a deep defensive copy of ClientAccount (mutating it does not affect Ledger)."""
         return clone_client_account(self._clients[client_id])
 
+    def get_client_for_gate(self, client_id: str, token: _GateWriteToken) -> ClientAccount:
+        """Token-protected read handle for ComplianceGate/Orchestrator hot paths (never mutate)."""
+        self._verify_token(token)
+        return self._clients[client_id]
+
     def has_client(self, client_id: str) -> bool:
         """Check whether client_id exists in the ledger."""
         return client_id in self._clients
@@ -321,19 +346,4 @@ class Ledger:
 
     def state_hash(self) -> str:
         """Compute canonical SHA-256 hash of all client ledger balances and positions."""
-        snapshot = {
-            cid: {
-                "cash_paise": c.cash_paise,
-                "cumulative_fees_paise": c.cumulative_fees_paise,
-                "cumulative_coupons_paise": c.cumulative_coupons_paise,
-                "cumulative_redemptions_paise": c.cumulative_redemptions_paise,
-                "compliance_state": c.compliance_state.value,
-                "buy_frozen": c.buy_frozen,
-                "positions": {bid: c.positions[bid].quantity for bid in sorted(c.positions)},
-            }
-            for cid, c in sorted(self._clients.items())
-        }
-        serialized = json.dumps(
-            snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
-        )
-        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        return hash_client_accounts(self._clients)

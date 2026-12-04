@@ -36,6 +36,7 @@ def _is_offending_bond(
     disallowed_bonds: tuple[str, ...],
     restricted_bonds: tuple[str, ...],
     sub_ig_excess_bps: Decimal,
+    lowest_bucket_excess_bps: Decimal,
     rule_set: RuleSetConfig,
 ) -> bool:
     return (
@@ -44,6 +45,11 @@ def _is_offending_bond(
         or bond.issuer_id in breached_issuers
         or bond.sector in breached_sectors
         or (sub_ig_excess_bps > 0 and bond.rating in rule_set.sub_ig_ratings)
+        or (
+            rule_set.enable_lowest_bucket_cap
+            and lowest_bucket_excess_bps > 0
+            and bond.rating in rule_set.lowest_bucket_ratings
+        )
     )
 
 
@@ -90,6 +96,7 @@ class CureEngine:
                 report.disallowed_rating_bonds,
                 report.restricted_bonds_held,
                 report.sub_ig_excess_bps,
+                report.lowest_bucket_excess_bps,
                 rule_set,
             ):
                 candidates.append(bond)
@@ -153,6 +160,11 @@ class CureEngine:
                         and not (
                             cand_rep.sub_ig_excess_bps > 0
                             and bond.rating in rule_set.sub_ig_ratings
+                        )
+                        and not (
+                            rule_set.enable_lowest_bucket_cap
+                            and cand_rep.lowest_bucket_excess_bps > 0
+                            and bond.rating in rule_set.lowest_bucket_ratings
                         )
                     )
                     if (

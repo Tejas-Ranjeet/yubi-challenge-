@@ -42,6 +42,8 @@ def evaluate_client_compliance(
     """
     allowed_ratings = rule_set.profile_allowed_ratings[client.risk_profile]
     sub_ig_ratings = rule_set.sub_ig_ratings
+    check_lowest_bucket = rule_set.enable_lowest_bucket_cap
+    lowest_bucket_ratings = rule_set.lowest_bucket_ratings
 
     holdings = 0
     issuer_vals: dict[str, int] = {}
@@ -49,6 +51,7 @@ def evaluate_client_compliance(
     # (bond_id, is_disallowed, is_restricted, val_paise, qty) only for non-compliant holdings
     flagged_bonds: list[tuple[str, bool, bool, int, int]] = []
     sub_ig_paise = 0
+    lowest_bucket_paise = 0
     has_defaulted = False
 
     for bid, pos in client.positions.items():
@@ -74,12 +77,15 @@ def evaluate_client_compliance(
             flagged_bonds.append((bid, is_disallowed, is_restricted, val, qty))
         if bond.rating in sub_ig_ratings:
             sub_ig_paise += val
+        if check_lowest_bucket and bond.rating in lowest_bucket_ratings:
+            lowest_bucket_paise += val
 
     nav = client.cash_paise + holdings
 
     breached_issuers: list[str] = []
     breached_sectors: list[Sector] = []
     sub_ig_breached = False
+    lowest_bucket_breached = False
     if nav > 0:
         iss_cap_nav = client.max_issuer_weight_bps * nav
         for iss_id, iss_val in issuer_vals.items():
@@ -94,7 +100,20 @@ def evaluate_client_compliance(
         if sub_ig_paise > 0 and sub_ig_paise * BPS_DENOMINATOR > client.max_sub_ig_weight_bps * nav:
             sub_ig_breached = True
 
-    if not (breached_issuers or breached_sectors or flagged_bonds or sub_ig_breached):
+        if (
+            check_lowest_bucket
+            and lowest_bucket_paise > 0
+            and lowest_bucket_paise * BPS_DENOMINATOR > rule_set.max_lowest_bucket_weight_bps * nav
+        ):
+            lowest_bucket_breached = True
+
+    if not (
+        breached_issuers
+        or breached_sectors
+        or flagged_bonds
+        or sub_ig_breached
+        or lowest_bucket_breached
+    ):
         return _COMPLIANT_REPORT
 
     disallowed_bonds: list[str] = []
@@ -120,6 +139,7 @@ def evaluate_client_compliance(
                     violation += weight if weight > 0 else _ZERO_QTY_PENALTY * Decimal(qty)
 
         sub_ig_excess_bps = _ZERO_DECIMAL
+        lowest_bucket_excess_bps = _ZERO_DECIMAL
         if nav > 0:
             dec_nav = Decimal(nav)
             if breached_issuers:
@@ -136,6 +156,12 @@ def evaluate_client_compliance(
                 )
                 sub_ig_excess_bps = sub_ig_excess * denom
                 violation += sub_ig_excess
+            if lowest_bucket_breached:
+                lowest_excess = (Decimal(lowest_bucket_paise) / dec_nav) - (
+                    Decimal(rule_set.max_lowest_bucket_weight_bps) / denom
+                )
+                lowest_bucket_excess_bps = lowest_excess * denom
+                violation += lowest_excess
 
     if has_defaulted:
         primary_cause = "DEFAULTED_HOLDING"
@@ -149,6 +175,8 @@ def evaluate_client_compliance(
         primary_cause = "SECTOR_CONCENTRATION"
     elif sub_ig_breached:
         primary_cause = "SUB_IG_CAP_EXCEEDED"
+    elif lowest_bucket_breached:
+        primary_cause = "LOWEST_BUCKET_CAP_EXCEEDED"
     else:
         primary_cause = ""
 
@@ -161,6 +189,8 @@ def evaluate_client_compliance(
         restricted_bonds_held=tuple(restricted_bonds),
         sub_ig_excess_bps=sub_ig_excess_bps,
         sub_ig_breached=sub_ig_breached,
+        lowest_bucket_excess_bps=lowest_bucket_excess_bps,
+        lowest_bucket_breached=lowest_bucket_breached,
         primary_cause=primary_cause,
     )
 

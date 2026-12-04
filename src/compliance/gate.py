@@ -21,6 +21,7 @@ from src.domain.models import (
     ReasonCode,
     Side,
     Trade,
+    ViolationReport,
 )
 from src.domain.money import compute_fee_paise, within_bps_cap
 from src.domain.views import ClientReadOnlyView, build_client_view
@@ -36,10 +37,14 @@ class ComplianceGate:
         ledger: Ledger,
         write_token: _GateWriteToken,
         rule_set: RuleSetConfig,
+        *,
+        cache_pre_report: bool = False,
     ) -> None:
         self._ledger = ledger
         self._token = write_token
         self._rule_set = rule_set
+        self._cache_pre_report = cache_pre_report
+        self._pre_report_cache: dict[str, ViolationReport] = {}
         self._current_day: int = 0
         self._daily_bond_volume: dict[str, int] = {}
         self._daily_client_turnover_paise: dict[str, int] = {}
@@ -74,8 +79,9 @@ class ComplianceGate:
         self._current_day = day
         self._daily_bond_volume.clear()
         self._daily_client_turnover_paise.clear()
+        self._pre_report_cache.clear()
         self._start_of_day_nav_paise = {
-            cid: compute_nav_paise(self._ledger.get_client_readonly_copy(cid), bonds)
+            cid: compute_nav_paise(self._ledger.get_client_for_gate(cid, self._token), bonds)
             for cid in self._ledger.client_ids()
         }
 
@@ -83,10 +89,11 @@ class ComplianceGate:
         self, event: CorporateActionEvent, bonds: Mapping[str, Bond]
     ) -> None:
         """Apply deterministic coupon or maturity settlement across holding clients."""
+        self._pre_report_cache.clear()
         reason = ReasonCode(event.event_kind)
         redeem_all = reason == ReasonCode.MATURITY_REDEEMED
         for cid in self._ledger.client_ids():
-            snap = self._ledger.get_client_readonly_copy(cid)
+            snap = self._ledger.get_client_for_gate(cid, self._token)
             if event.bond_id in snap.positions:
                 self._ledger.apply_coupon_or_redemption(
                     day=event.day,
@@ -195,8 +202,14 @@ class ComplianceGate:
                 t_start_ns=t_start_ns,
             )
 
-        client = self._ledger.get_client_readonly_copy(proposal.client_id)
-        pre_report = evaluate_client_compliance(client, bonds, self._rule_set)
+        client = self._ledger.get_client_for_gate(proposal.client_id, self._token)
+        if self._cache_pre_report:
+            pre_report = self._pre_report_cache.get(proposal.client_id)
+            if pre_report is None:
+                pre_report = evaluate_client_compliance(client, bonds, self._rule_set)
+                self._pre_report_cache[proposal.client_id] = pre_report
+        else:
+            pre_report = evaluate_client_compliance(client, bonds, self._rule_set)
         pre_v = pre_report.total_violation_magnitude
 
         bond = bonds.get(proposal.bond_id)
@@ -342,6 +355,27 @@ class ComplianceGate:
                     violation_val=pre_v,
                     t_start_ns=t_start_ns,
                 )
+            if self._rule_set.enable_lowest_bucket_cap:
+                if (
+                    proposal.side == Side.BUY
+                    and bond.rating in self._rule_set.lowest_bucket_ratings
+                    and post_report.lowest_bucket_breached
+                ):
+                    return self._reject(
+                        proposal=proposal,
+                        day=day,
+                        reason=ReasonCode.LOWEST_BUCKET_CAP_EXCEEDED,
+                        violation_val=pre_v,
+                        t_start_ns=t_start_ns,
+                    )
+                if pre_v == Decimal("0") and post_report.lowest_bucket_breached:
+                    return self._reject(
+                        proposal=proposal,
+                        day=day,
+                        reason=ReasonCode.LOWEST_BUCKET_CAP_EXCEEDED,
+                        violation_val=pre_v,
+                        t_start_ns=t_start_ns,
+                    )
 
         # R5: Issuer & Sector Concentration Caps (I1, I2)
         if self._rule_set.enable_r5_concentration:
@@ -390,7 +424,17 @@ class ComplianceGate:
                     set(post_report.breached_sectors) - set(pre_report.breached_sectors)
                 )
                 new_sub_ig_breach = not pre_report.sub_ig_breached and post_report.sub_ig_breached
-                if new_issuer_breach or new_sector_breach or new_sub_ig_breach:
+                new_lowest_breach = (
+                    self._rule_set.enable_lowest_bucket_cap
+                    and not pre_report.lowest_bucket_breached
+                    and post_report.lowest_bucket_breached
+                )
+                if (
+                    new_issuer_breach
+                    or new_sector_breach
+                    or new_sub_ig_breach
+                    or new_lowest_breach
+                ):
                     return self._reject(
                         proposal=proposal,
                         day=day,
@@ -423,6 +467,8 @@ class ComplianceGate:
             fee_paise=fee,
         )
         self._ledger.apply_approved_trade(trade, self._token)
+        if self._cache_pre_report:
+            self._pre_report_cache[proposal.client_id] = post_report
         self._daily_bond_volume[proposal.bond_id] = used_vol + proposal.quantity
         self._daily_client_turnover_paise[proposal.client_id] = (
             self._daily_client_turnover_paise.get(proposal.client_id, 0) + notional
@@ -470,7 +516,7 @@ class ComplianceGate:
 
     def get_client_view(self, client_id: str, bonds: Mapping[str, Bond]) -> ClientReadOnlyView:
         """Return a frozen ClientReadOnlyView safe for agent consumption."""
-        client = self._ledger.get_client_readonly_copy(client_id)
+        client = self._ledger.get_client_for_gate(client_id, self._token)
         nav = compute_nav_paise(client, bonds)
         sod_nav = self._start_of_day_nav_paise.get(client_id, nav)
         used_turn = self._daily_client_turnover_paise.get(client_id, 0)
@@ -498,6 +544,7 @@ class ComplianceGate:
         from src.domain.models import ComplianceState
 
         assert isinstance(new_state, ComplianceState)
+        self._pre_report_cache.pop(client_id, None)
         self._ledger.set_compliance_state(
             day=day,
             client_id=client_id,

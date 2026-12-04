@@ -45,17 +45,31 @@ uv run python -m src.report.cli run
 python -m src run
 ```
 
-### Separate Benchmark & Verification Commands
+### Separate Benchmark, Stress, Audit & Verification Commands
 ```bash
-# Full-load 5-seed benchmark suite (7 attack vectors/client/day + baseline comparison)
+# 20-seed parallel benchmark suite with 95% confidence intervals vs baseline
 make bench        # or: uv run python -m src.report.cli bench
+
+# Named stress scenarios (rate +300bps, sector default cluster, multi-bond freeze, downgrade wave)
+make stress       # or: uv run python -m src.report.cli stress
+
+# Cryptographic audit-log & ledger replay verification + plain-language proposal trace
+make verify-audit # or: uv run python -m src.report.cli verify-audit
+uv run python -m src.report.cli explain <proposal_id>
+
+# CLI parameter overrides (example)
+uv run python -m src.report.cli run --seed 7 --max-issuer-bps 1200 --liquidity-days 3
 
 # Full invariant, Hypothesis property, adversarial, and unit test suite
 make test         # or: uv run pytest -v
 
+# Validate and simulate external hand-crafted CSV data (examples/bonds.csv, examples/clients.csv)
+uv run pytest tests/unit/test_group1_upgrades.py -k examples
+
 # Lint and strict static type checks
 make lint         # or: uv run ruff check src tests && uv run mypy src tests
 ```
+Note: `make run` generates a deterministic offline dashboard at `reports/report.html` and audit bundle at `reports/last_run_audit.json`.
 
 ---
 
@@ -63,7 +77,8 @@ make lint         # or: uv run ruff check src tests && uv run mypy src tests
 ```text
 yubi-challenge-ps5/
 ├── .github/workflows/ci.yml  # CI: lint, typecheck, pytest, timed docker build + make run
-├── configs/default.json      # Versioned RuleSetConfig + shock schedule + buffer defaults
+├── configs/default.json      # Versioned RuleSetConfig + shock schedule + buffer/sizing defaults
+├── examples/                 # Hand-made bonds.csv & clients.csv external schema samples
 ├── Dockerfile                # Pinned python:3.12.15-slim runtime-only container
 ├── Makefile                  # run, bench, test, lint, docker targets
 ├── pyproject.toml / uv.lock  # Pinned Python 3.12 dependencies

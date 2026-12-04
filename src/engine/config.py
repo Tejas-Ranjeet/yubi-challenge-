@@ -42,8 +42,17 @@ class SimulationConfig:
     enable_adversarial_agent: bool = True
     adversarial_attacks_per_client_day: int = 2
     proposer_soft_buffer_bps: int = 500
+    enable_liquidity_sizing: bool = True
+    liquidity_sizing_days: int = 3
+    override_max_issuer_bps: int | None = None
+    override_max_sector_bps: int | None = None
     enable_llm_agent: bool = False
-    rule_set: RuleSetConfig = field(default_factory=RuleSetConfig)
+    rule_set: RuleSetConfig = field(
+        default_factory=lambda: RuleSetConfig(
+            enable_lowest_bucket_cap=True,
+            max_lowest_bucket_weight_bps=200,
+        )
+    )
     shocks: tuple[MarketShock, ...] = DEFAULT_SHOCKS
 
     @classmethod
@@ -58,6 +67,8 @@ class SimulationConfig:
             fee_bps=int(rs_raw.get("fee_bps", 5)),
             cure_deadline_offset_days=int(rs_raw.get("cure_deadline_offset_days", 1)),
             cure_exempt_from_turnover_cap=bool(rs_raw.get("cure_exempt_from_turnover_cap", False)),
+            enable_lowest_bucket_cap=bool(rs_raw.get("enable_lowest_bucket_cap", True)),
+            max_lowest_bucket_weight_bps=int(rs_raw.get("max_lowest_bucket_weight_bps", 200)),
         )
         shocks: list[MarketShock] = []
         for item in raw.get("shocks", []):
@@ -83,6 +94,8 @@ class SimulationConfig:
                 raw.get("adversarial_attacks_per_client_day", 2)
             ),
             proposer_soft_buffer_bps=int(raw.get("proposer_soft_buffer_bps", 500)),
+            enable_liquidity_sizing=bool(raw.get("enable_liquidity_sizing", True)),
+            liquidity_sizing_days=int(raw.get("liquidity_sizing_days", 3)),
             enable_llm_agent=bool(raw.get("enable_llm_agent", False)),
             rule_set=rule_set,
             shocks=tuple(shocks) if shocks else DEFAULT_SHOCKS,

@@ -15,6 +15,7 @@ RUN pip install --no-cache-dir -r /app/requirements.lock
 
 COPY Makefile pyproject.toml /app/
 COPY configs /app/configs
+COPY examples /app/examples
 COPY src /app/src
 
 CMD ["make", "run"]

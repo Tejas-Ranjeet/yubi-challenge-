@@ -5,8 +5,8 @@ Running log of mistakes, flawed assumptions, or subtle bugs encountered during d
 ---
 
 ## Entry 1 — Phase 0: R1 Restricted-Instrument Rule Self-Blocking Cure Sells
-- **What went wrong:** The initial Phase 0 design for rule `R1` (`I4`) prohibited *all* trades (`BUY` and `SELL`) on restricted/blacklisted instruments. If a client legitimately acquired a bond before it was placed on a restricted list, the Drift Monitor would flag a compliance breach while `R1` blocked the Cure Engine from selling the bond, creating an artificial permanent deadlock (`UNRESOLVABLE_BREACH`) even in liquid markets.
-- **How it was detected:** Reviewing the interaction between `R1` (`I4`), passive drift monitoring, and forced cure liquidations during Phase 0 design review.
+- **What went wrong:** The initial Phase 0 plan for rule `R1` (`I4`) prohibited *all* trades (`BUY` and `SELL`) on restricted/blacklisted instruments, which would have made newly restricted holdings unsellable and deadlocked `CureEngine` liquidations even in liquid markets.
+- **How it was detected:** Caught during Phase 0 plan review before implementation by tracing the interaction between `R1` (`I4`), passive drift monitoring, and forced cure liquidations.
 - **Technical diagnosis & fix:** Updated `R1` so it blocks `BUY` proposals on globally or client-restricted bonds (`RESTRICTED_INSTRUMENT`), while permitting `SELL` proposals on existing restricted holdings as violation-reducing cure trades (`APPROVED` / `APPROVED_CURE`). Encoded and verified via `test_I4_restricted_buy_blocked_and_sell_allowed_as_cure` and `test_adv_restricted_holding_sell_allowed_buy_blocked`.
 
 ## Entry 2 — Phase 2: Multi-Day Sector Credit Shock Repeatedly Applying Notch Downgrades
@@ -21,7 +21,7 @@ Running log of mistakes, flawed assumptions, or subtle bugs encountered during d
 
 ## Entry 4 — Phase 1/3: Two Adversarial Test Fixture Arithmetic Errors
 - **What went wrong:**
-  1. `test_adv_price_crash_pushes_past_cap_zero_trades` placed 80% of portfolio value in a single issuer `ISS_B` while setting `max_issuer_weight_bps = 3000` (30%), so the client started in breach on day 1 before any crash occurred.
+  1. `test_adv_price_crash_pushes_past_cap_zero_trades` initially started in breach (`ISS_B` at 80% against `max_issuer_weight_bps = 3000`), and an intermediate proposed fix crashed the same issuers (`ISS_A`/`ISS_B`) whose weights needed to rise — crashing a held bond shrinks numerator and NAV together, reducing its weight rather than pushing it over the cap.
   2. `test_adv_zero_cash_and_exact_limit_boundaries` reused bond `B1` (`daily_volume_limit=10`) for a 20-unit exact issuer-cap boundary check (`EX_OK`), causing liquidity rejection before reaching the 1-paisa issuer boundary.
 - **How it was detected:** Running `tests/adversarial/` against the Phase 3 `ComplianceGate` and `DriftMonitor`.
 - **Technical diagnosis & fix:** (1) Reconstructed the crash fixture with `ISS_A` at 28% (cap 30%), `ISS_B1` at 26%, `ISS_B2` at 26%, and 20% cash (`COMPLIANT` on day 1), crashing `B_B1` & `B_B2` by 50% on day 2 with zero day-2 trades so `ISS_A` passively reaches 37.84% (`CURE` flagged day 2, `deadline=3`, cured day 3). (2) Raised `B1.daily_volume_limit` to 100 for Parts 1–2, moved Part 3 liquidity test onto `B_LIQ` (`daily_volume_limit=10`), and added exact cash+fee and turnover inclusive boundary checks in Part 4.
@@ -50,5 +50,15 @@ Running log of mistakes, flawed assumptions, or subtle bugs encountered during d
 - **What went wrong:** During the final granular `R0–R6` mutation sweep (`run_mutants.py`), mutating only `held.quantity < proposal.quantity` to `False` (while leaving `held is None` active) in `ComplianceGate.process_proposal()` survived `tests/invariants/` and `test_rule_priority_and_reason_codes.py`.
 - **How it was detected:** Reviewing the per-mutant survival report (`9/10` rule mutants killed; `R2b_short_selling` survived). `test_I5_cash_never_negative_no_leverage_no_short_selling` previously tested selling an unheld bond (`held is None`), not overselling a partial holding (`held.quantity = 1`, `SELL quantity = 2`).
 - **Technical diagnosis & fix:** Added a partial-holding oversell assertion (`C2` holding `1` unit attempting `SELL 2`, expecting `REJECT` + `ReasonCode.INSUFFICIENT_HOLDINGS` and `quantity == 1` preserved) to [test_I5_cash_no_leverage_no_short.py](tests/invariants/test_I5_cash_no_leverage_no_short.py).
+
+## Entry 10 — Upgrades: Missing Annotations/Imports Caught During Refactoring
+- **What went wrong:** (a) Initial upgrade checks used `build_bond_view` (non-existent), positional arguments on keyword-only `make_proposal`, and `MarketStepResult.rating_events`; (b) adding `precomputed_market` type hints to `Orchestrator` omitted `Mapping` from `collections.abc`.
+- **How it was detected:** Immediately caught by `pytest` collection (`test_group1_upgrades.py`), `ruff`, and `mypy --strict`.
+- **Technical diagnosis & fix:** Switched to `build_market_view`, keyword-only `make_proposal(...)`, direct `Bond.status`/`Bond.rating` inspection in `MarketSimulator`, and added `Mapping` to [orchestrator.py](src/engine/orchestrator.py).
+
+## Entry 11 — Group 3 Mutation Sweep: `B14` Survived Due to 6-Paisa vs 1-Paisa Gap
+- **What went wrong:** During the final Group 3 mutation check, adding `B14_lowest_bucket_allow_1_over` (`(lowest_bucket_paise - 1) * BPS_DENOMINATOR > cap * nav`) initially survived `test_lowest_bucket_cap_inclusive_boundary_and_fee_drag` because its reject fixtures sat 6 paise (`20,000` vs `19,994`) and 100 paise (`300` vs `200`) above the `200 bps` cap rather than `1` paisa above.
+- **How it was detected:** Reviewing the per-mutant log (`Boundary Mutants Summary: 13/14 killed; [SURVIVED] B14_lowest_bucket_allow_1_over`).
+- **Technical diagnosis & fix:** Added an exact 1-paisa inclusive vs 1-paisa-over check (`200` paise approved vs `201` paise rejected on `10,000` NAV) to [test_group1_upgrades.py](tests/unit/test_group1_upgrades.py), killing `14/14` boundary mutants.
 
 

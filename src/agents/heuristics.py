@@ -53,6 +53,7 @@ def _max_safe_buy_qty(
     target_notional_paise: int,
     fee_bps: int,
     soft_buffer_bps: int,
+    liquidity_sizing_days: int | None = None,
 ) -> int:
     price = bond.dirty_price_paise or 0
     if price <= 0 or client_view.nav_paise <= 0:
@@ -82,7 +83,12 @@ def _max_safe_buy_qty(
 
     cap_paise = min(target_notional_paise, iss_room_paise, sec_room_paise, turn_room)
     cap_qty = cap_paise // price
-    return max(0, min(max_cash_qty, cap_qty, bond.remaining_daily_volume))
+    qty = max(0, min(max_cash_qty, cap_qty, bond.remaining_daily_volume))
+    if liquidity_sizing_days is not None and liquidity_sizing_days > 0:
+        held_qty = client_view.positions.get(bond.bond_id, 0)
+        exit_cap_qty = max(0, liquidity_sizing_days * bond.daily_volume_limit - held_qty)
+        qty = min(qty, exit_cap_qty)
+    return qty
 
 
 class YieldSeekingProposer:
@@ -93,10 +99,12 @@ class YieldSeekingProposer:
         seed: int = 0,
         rule_set: RuleSetConfig | None = None,
         soft_buffer_bps: int = 500,
+        liquidity_sizing_days: int | None = None,
     ) -> None:
         self._seed = seed
         self._rule_set = rule_set if rule_set is not None else _DEFAULT_RULE_SET
         self._soft_buffer_bps = soft_buffer_bps
+        self._liquidity_sizing_days = liquidity_sizing_days
 
     @property
     def name(self) -> str:
@@ -120,6 +128,7 @@ class YieldSeekingProposer:
         ordered = eligible[start_idx:] + eligible[:start_idx]
 
         for idx, bond in enumerate(ordered[:3]):
+            slice_cap = target_slice
             if bond.rating in self._rule_set.sub_ig_ratings:
                 sub_val = sum(
                     qty * (market_view.bonds[bid].dirty_price_paise or 0)
@@ -129,9 +138,22 @@ class YieldSeekingProposer:
                 )
                 sub_cap = _buffered_cap(client_view.max_sub_ig_weight_bps, self._soft_buffer_bps)
                 sub_room = max(0, (sub_cap * client_view.nav_paise) // 10_000 - sub_val)
-                slice_cap = min(target_slice, sub_room)
-            else:
-                slice_cap = target_slice
+                slice_cap = min(slice_cap, sub_room)
+            if (
+                self._rule_set.enable_lowest_bucket_cap
+                and bond.rating in self._rule_set.lowest_bucket_ratings
+            ):
+                low_val = sum(
+                    qty * (market_view.bonds[bid].dirty_price_paise or 0)
+                    for bid, qty in client_view.positions.items()
+                    if bid in market_view.bonds
+                    and market_view.bonds[bid].rating in self._rule_set.lowest_bucket_ratings
+                )
+                low_cap = _buffered_cap(
+                    self._rule_set.max_lowest_bucket_weight_bps, self._soft_buffer_bps
+                )
+                low_room = max(0, (low_cap * client_view.nav_paise) // 10_000 - low_val)
+                slice_cap = min(slice_cap, low_room)
 
             qty = _max_safe_buy_qty(
                 client_view,
@@ -140,6 +162,7 @@ class YieldSeekingProposer:
                 slice_cap,
                 self._rule_set.fee_bps,
                 self._soft_buffer_bps,
+                self._liquidity_sizing_days,
             )
             if qty > 0:
                 proposals.append(
@@ -166,10 +189,12 @@ class DurationTargetingProposer:
         target_duration_years: Decimal | None = None,
         rule_set: RuleSetConfig | None = None,
         soft_buffer_bps: int = 500,
+        liquidity_sizing_days: int | None = None,
     ) -> None:
         self._override_target = target_duration_years
         self._rule_set = rule_set if rule_set is not None else _DEFAULT_RULE_SET
         self._soft_buffer_bps = soft_buffer_bps
+        self._liquidity_sizing_days = liquidity_sizing_days
 
     @property
     def name(self) -> str:
@@ -218,6 +243,7 @@ class DurationTargetingProposer:
             target_slice,
             self._rule_set.fee_bps,
             self._soft_buffer_bps,
+            self._liquidity_sizing_days,
         )
         if qty > 0:
             proposals.append(
@@ -259,10 +285,12 @@ class RebalanceProposer:
         target_cash_bps: int = 1000,
         rule_set: RuleSetConfig | None = None,
         soft_buffer_bps: int = 500,
+        liquidity_sizing_days: int | None = None,
     ) -> None:
         self._target_cash_bps = target_cash_bps
         self._rule_set = rule_set if rule_set is not None else _DEFAULT_RULE_SET
         self._soft_buffer_bps = soft_buffer_bps
+        self._liquidity_sizing_days = liquidity_sizing_days
 
     @property
     def name(self) -> str:
@@ -330,6 +358,7 @@ class RebalanceProposer:
                     min(excess_cash // 2, (client_view.nav_paise * 600) // 10_000),
                     self._rule_set.fee_bps,
                     self._soft_buffer_bps,
+                    self._liquidity_sizing_days,
                 )
                 if qty > 0:
                     proposals.append(

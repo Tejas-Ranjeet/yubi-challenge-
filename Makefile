@@ -1,13 +1,19 @@
 PYTHON ?= python
 IMAGE_NAME ?= yubi-challenge-ps5:latest
 
-.PHONY: run bench test lint docker
+.PHONY: run bench stress verify-audit test lint docker
 
 run:
 	$(PYTHON) -m src.report.cli run --config configs/default.json --attacks 2
 
 bench:
-	$(PYTHON) -m src.report.cli bench --config configs/default.json --attacks 7
+	$(PYTHON) -m src.report.cli bench --config configs/default.json --attacks 2
+
+stress:
+	$(PYTHON) -m src.report.cli stress --config configs/default.json
+
+verify-audit:
+	$(PYTHON) -m src.report.cli verify-audit
 
 test:
 	$(PYTHON) -m pytest -v

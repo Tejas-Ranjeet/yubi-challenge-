@@ -20,9 +20,53 @@ def _run_single_config(cfg: SimulationConfig) -> SimulationMetrics:
     return compute_simulation_metrics(res)
 
 
+_T_CRIT_95: dict[int, Decimal] = {
+    1: Decimal("12.706205"),
+    2: Decimal("4.302653"),
+    3: Decimal("3.182446"),
+    4: Decimal("2.776445"),
+    5: Decimal("2.570582"),
+    6: Decimal("2.446912"),
+    7: Decimal("2.364624"),
+    8: Decimal("2.306004"),
+    9: Decimal("2.262157"),
+    10: Decimal("2.228139"),
+    11: Decimal("2.200985"),
+    12: Decimal("2.178813"),
+    13: Decimal("2.160369"),
+    14: Decimal("2.144787"),
+    15: Decimal("2.131450"),
+    16: Decimal("2.119905"),
+    17: Decimal("2.109816"),
+    18: Decimal("2.100922"),
+    19: Decimal("2.093024"),
+    20: Decimal("2.085963"),
+    25: Decimal("2.059539"),
+    30: Decimal("2.042272"),
+}
+
+
+def _t_crit_95(df: int) -> Decimal:
+    if df <= 0:
+        return Decimal("0")
+    if df in _T_CRIT_95:
+        return _T_CRIT_95[df]
+    if df < 30:
+        nearest = max(k for k in _T_CRIT_95 if k <= df)
+        return _T_CRIT_95[nearest]
+    return Decimal("1.959964")
+
+
 def _mean_and_spread(values: Sequence[Decimal]) -> dict[str, str]:
     if not values:
-        return {"mean": "0", "std": "0", "min": "0", "max": "0"}
+        return {
+            "mean": "0",
+            "std": "0",
+            "min": "0",
+            "max": "0",
+            "ci95_low": "0",
+            "ci95_high": "0",
+        }
     with localcontext() as ctx:
         ctx.prec = 28
         n = Decimal(len(values))
@@ -30,13 +74,20 @@ def _mean_and_spread(values: Sequence[Decimal]) -> dict[str, str]:
         if len(values) > 1:
             var_v = sum(((v - mean_v) ** 2 for v in values), Decimal("0")) / (n - Decimal("1"))
             std_v = var_v.sqrt()
+            t_val = _t_crit_95(len(values) - 1)
+            half_width = t_val * std_v / n.sqrt()
         else:
             std_v = Decimal("0")
+            half_width = Decimal("0")
+        ci_low = mean_v - half_width
+        ci_high = mean_v + half_width
         return {
             "mean": str(mean_v.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)),
             "std": str(std_v.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)),
             "min": str(min(values)),
             "max": str(max(values)),
+            "ci95_low": str(ci_low.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)),
+            "ci95_high": str(ci_high.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)),
         }
 
 

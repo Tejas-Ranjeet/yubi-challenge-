@@ -291,6 +291,49 @@ class AuditLog:
             )
         return "\n".join(lines)
 
+    @classmethod
+    def from_canonical_jsonl(cls, jsonl_text: str) -> AuditLog:
+        """Reconstruct an AuditLog from canonical JSON Lines without recomputing digests."""
+        log = cls()
+        for raw_line in jsonl_text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            item = json.loads(line)
+            side_raw = item.get("side")
+            entry = AuditEntry(
+                seq=int(item["seq"]),
+                day=int(item["day"]),
+                client_id=str(item["client_id"]),
+                rule_set_version=str(item["rule_set_version"]),
+                event_type=AuditEventType(str(item["event_type"])),
+                proposal_id=(
+                    str(item["proposal_id"]) if item.get("proposal_id") is not None else None
+                ),
+                agent_name=(
+                    str(item["agent_name"]) if item.get("agent_name") is not None else None
+                ),
+                bond_id=str(item["bond_id"]) if item.get("bond_id") is not None else None,
+                side=Side(str(side_raw)) if side_raw is not None else None,
+                quantity=int(item["quantity"]) if item.get("quantity") is not None else None,
+                decision=DecisionType(str(item["decision"])),
+                reason_code=ReasonCode(str(item["reason_code"])),
+                execution_price_paise=(
+                    int(item["execution_price_paise"])
+                    if item.get("execution_price_paise") is not None
+                    else None
+                ),
+                fee_paise=int(item["fee_paise"]),
+                violation_before=Decimal(str(item["violation_before"])),
+                violation_after=Decimal(str(item["violation_after"])),
+                cause=str(item["cause"]) if item.get("cause") is not None else None,
+                prev_hash=str(item["prev_hash"]),
+                entry_hash=str(item["entry_hash"]),
+            )
+            log._entries.append(entry)
+            log._head_hash = entry.entry_hash
+        return log
+
     def replay(self, initial_clients: Mapping[str, ClientAccount]) -> dict[str, ClientAccount]:
         """Reconstruct final client cash, positions, fees, and compliance states."""
         state: dict[str, ClientAccount] = {

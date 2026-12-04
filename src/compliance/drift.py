@@ -52,6 +52,11 @@ def _diagnose_unresolvable_cause(
             b.issuer_id in report.breached_issuers
             or b.sector in report.breached_sectors
             or (report.sub_ig_excess_bps > 0 and b.rating in rule_set.sub_ig_ratings)
+            or (
+                rule_set.enable_lowest_bucket_cap
+                and report.lowest_bucket_excess_bps > 0
+                and b.rating in rule_set.lowest_bucket_ratings
+            )
         ):
             offending_ids.add(bid)
 

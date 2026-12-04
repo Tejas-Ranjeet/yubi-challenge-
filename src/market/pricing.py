@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
@@ -36,7 +37,12 @@ def _discount_factor(base: Decimal, ln_base: Decimal | None, periods_remaining: 
     return (-periods_remaining * ln_base).exp()
 
 
-def price_bond(bond: Bond, ytm_bps: Decimal, current_day: int) -> BondPriceQuote:
+def price_bond(
+    bond: Bond,
+    ytm_bps: Decimal,
+    current_day: int,
+    schedule: tuple[int, ...] | None = None,
+) -> BondPriceQuote:
     """Price a corporate bond from yield-to-maturity via discounted cash flows."""
     if not ytm_bps.is_finite():
         raise ValueError(f"Non-finite ytm_bps: {ytm_bps!r}")
@@ -71,10 +77,16 @@ def price_bond(bond: Bond, ytm_bps: Decimal, current_day: int) -> BondPriceQuote
                 modified_duration=mod_dur,
             )
 
-        schedule = generate_coupon_schedule(bond.issue_day, bond.maturity_day, freq, bond.day_count)
-        past_dates = [d for d in schedule if d <= current_day]
-        future_dates = [d for d in schedule if d > current_day]
-        last_coupon = past_dates[-1] if past_dates else bond.issue_day
+        sched = (
+            schedule
+            if schedule is not None
+            else tuple(
+                generate_coupon_schedule(bond.issue_day, bond.maturity_day, freq, bond.day_count)
+            )
+        )
+        split_idx = bisect_right(sched, current_day)
+        future_dates = sched[split_idx:]
+        last_coupon = sched[split_idx - 1] if split_idx > 0 else bond.issue_day
         next_coupon = future_dates[0] if future_dates else bond.maturity_day
 
         accrued = accrued_interest_paise(

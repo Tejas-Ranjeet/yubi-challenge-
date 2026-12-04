@@ -56,12 +56,15 @@ def compute_violation_fraction(
     """Independently compute scalar violation magnitude using exact rational arithmetic."""
     allowed = rule_set.profile_allowed_ratings[client.risk_profile]
     sub_ig_ratings = rule_set.sub_ig_ratings
+    check_lowest = rule_set.enable_lowest_bucket_cap
+    lowest_ratings = rule_set.lowest_bucket_ratings
 
     holdings = 0
     issuer_vals: dict[str, int] = {}
     sector_vals: dict[str, int] = {}
     flagged: list[tuple[bool, bool, int, int]] = []
     sub_ig_val = 0
+    lowest_val = 0
 
     for bid, pos in client.positions.items():
         qty = pos.quantity
@@ -84,6 +87,8 @@ def compute_violation_fraction(
             flagged.append((is_disallowed, is_restricted, val, qty))
         if bond.rating in sub_ig_ratings:
             sub_ig_val += val
+        if check_lowest and bond.rating in lowest_ratings:
+            lowest_val += val
 
     nav = client.cash_paise + holdings
     total = _ZERO_FRACTION
@@ -114,6 +119,14 @@ def compute_violation_fraction(
         if sub_ig_val > 0 and sub_ig_val * BPS_DENOMINATOR > client.max_sub_ig_weight_bps * nav:
             sub_cap = Fraction(client.max_sub_ig_weight_bps, _BPS_DENOM_FRAC)
             total += Fraction(sub_ig_val, nav) - sub_cap
+
+        if (
+            check_lowest
+            and lowest_val > 0
+            and lowest_val * BPS_DENOMINATOR > rule_set.max_lowest_bucket_weight_bps * nav
+        ):
+            low_cap = Fraction(rule_set.max_lowest_bucket_weight_bps, _BPS_DENOM_FRAC)
+            total += Fraction(lowest_val, nav) - low_cap
 
     return total
 

@@ -219,7 +219,12 @@ class MarketSimulator:
                     + self._idiosyncratic_spread_bps.get(bid, Decimal("0")),
                 ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-                quote = price_bond(bond, ytm_bps, cal_day)
+                quote = price_bond(
+                    bond,
+                    ytm_bps,
+                    cal_day,
+                    schedule=self._coupon_schedules.get(bid),
+                )
                 bond.ytm_bps = ytm_bps
                 bond.clean_price_paise = quote.clean_price_paise
                 bond.accrued_interest_paise = quote.accrued_interest_paise

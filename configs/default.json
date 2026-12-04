@@ -6,12 +6,16 @@
   "enable_adversarial_agent": true,
   "adversarial_attacks_per_client_day": 2,
   "proposer_soft_buffer_bps": 500,
+  "enable_liquidity_sizing": true,
+  "liquidity_sizing_days": 3,
   "enable_llm_agent": false,
   "rule_set": {
     "rule_set_version": "v1.0.0",
     "fee_bps": 5,
     "cure_deadline_offset_days": 1,
-    "cure_exempt_from_turnover_cap": false
+    "cure_exempt_from_turnover_cap": false,
+    "enable_lowest_bucket_cap": true,
+    "max_lowest_bucket_weight_bps": 200
   },
   "shocks": [
     {

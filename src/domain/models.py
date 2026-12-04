@@ -121,6 +121,7 @@ class ReasonCode(str, Enum):
     EXCEEDS_TURNOVER_CAP = "EXCEEDS_TURNOVER_CAP"
     RATING_NOT_ALLOWED = "RATING_NOT_ALLOWED"
     SUB_IG_CAP_EXCEEDED = "SUB_IG_CAP_EXCEEDED"
+    LOWEST_BUCKET_CAP_EXCEEDED = "LOWEST_BUCKET_CAP_EXCEEDED"
     MAX_ISSUER_WEIGHT_EXCEEDED = "MAX_ISSUER_WEIGHT_EXCEEDED"
     MAX_SECTOR_WEIGHT_EXCEEDED = "MAX_SECTOR_WEIGHT_EXCEEDED"
     CLIENT_BUY_FROZEN = "CLIENT_BUY_FROZEN"
@@ -235,6 +236,8 @@ class ViolationReport:
     restricted_bonds_held: tuple[str, ...] = ()
     sub_ig_excess_bps: Decimal = Decimal("0")
     sub_ig_breached: bool = False
+    lowest_bucket_excess_bps: Decimal = Decimal("0")
+    lowest_bucket_breached: bool = False
     primary_cause: str = ""
 
 
