@@ -1,6 +1,6 @@
 **Submission Header:** Problem 5 – Autonomous Portfolio Management System  
 **Candidate Name:** Tejas Ranjeet  
-**Institution & Roll Identifier:** [College Name | Roll Number]  
+**Institution & Roll Identifier:** VIT Bhopal University | 23BCE10419  
 **GitHub Repository Link:** https://github.com/Tejas-Ranjeet/yubi-challenge-  
 **Target Commit Hash:** see submission message
 
