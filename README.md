@@ -75,7 +75,7 @@ Note: `make run` generates a deterministic offline dashboard at `reports/report.
 
 ## Repository Layout
 ```text
-yubi-challenge-ps5/
+yubi-challenge-/
 ├── .github/workflows/ci.yml  # CI: lint, typecheck, pytest, timed docker build + make run
 ├── configs/default.json      # Versioned RuleSetConfig + shock schedule + buffer/sizing defaults
 ├── examples/                 # Hand-made bonds.csv & clients.csv external schema samples

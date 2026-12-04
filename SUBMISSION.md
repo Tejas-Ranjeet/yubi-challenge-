@@ -1,7 +1,7 @@
 **Submission Header:** Problem 5 – Autonomous Portfolio Management System  
-**Candidate Name:** [Candidate Full Name]  
+**Candidate Name:** Tejas Ranjeet  
 **Institution & Roll Identifier:** [College Name | Roll Number]  
-**GitHub Repository Link:** [Public GitHub URL]  
+**GitHub Repository Link:** https://github.com/Tejas-Ranjeet/yubi-challenge-  
 **Target Commit Hash:** see submission message
 
 ## 1. Problem Definition
