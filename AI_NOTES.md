@@ -61,4 +61,9 @@ Running log of mistakes, flawed assumptions, or subtle bugs encountered during d
 - **How it was detected:** Reviewing the per-mutant log (`Boundary Mutants Summary: 13/14 killed; [SURVIVED] B14_lowest_bucket_allow_1_over`).
 - **Technical diagnosis & fix:** Added an exact 1-paisa inclusive vs 1-paisa-over check (`200` paise approved vs `201` paise rejected on `10,000` NAV) to [test_group1_upgrades.py](tests/unit/test_group1_upgrades.py), killing `14/14` boundary mutants.
 
+## Entry 12 — Final Hardening: `test_report_and_cli.py` Overwriting `reports/` & Cache Fixture Concentration
+- **What went wrong:** (a) `test_cli_run_and_bench_entrypoints` in `tests/unit/test_report_and_cli.py` called `main(["run", "--config", ..., "--attacks", "1"])` without `--audit-out` or `--html-out`, silently overwriting `reports/last_run_audit.json` and `reports/report.html` during `pytest` runs (`verify-audit` subsequently checked an 86-entry test bundle instead of the 76,805-proposal `make run` output). (b) In `test_cache_pre_report_invalidated_on_corporate_action_and_day_roll`, Part 1 (`B_SRC=69%`) and Part 2 (`B_SRC=52%`) exceeded the `30%` issuer cap (`0.40` / `0.22` initial violation instead of `0.01` / `0`).
+- **How it was detected:** (a) Running `cli.py verify-audit` after `pytest` printed `checked=86 entries`; (b) `pytest` caught `AssertionError: Decimal('0.40') == Decimal('0.01')`, `Decimal('0.22') == Decimal('0')`, and `Sector.IT`.
+- **Technical diagnosis & fix:** Routed `test_cli_run_and_bench_entrypoints` artifacts to `tmp_path` (`--audit-out`/`--html-out`), added `test_cli_tests_leave_reports_dir_untouched` to enforce zero side effects on `reports/`, and split fixture holdings under `30%` (`B_SRC=28% + cash=41%` for Part 1; `B_SRC1=26% + B_SRC2=26% + cash=20%` for Part 2).
+
 

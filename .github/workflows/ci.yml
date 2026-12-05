@@ -2,7 +2,7 @@ name: Yubi PS5 CI & Clean-Container Verification
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: ["main", "master", "final-hardening"]
   pull_request:
   workflow_dispatch:
 
@@ -23,11 +23,18 @@ jobs:
 
       - name: Lint and strict type check
         run: |
-          uv run ruff check src tests
-          uv run mypy src tests
+          uv run ruff check src tests scripts
+          uv run mypy --strict src tests scripts
+
+      - name: AST no-float check on domain, market, compliance, ledger
+        run: |
+          uv run python -c "import ast, pathlib; hits=[(str(p), n.lineno) for d in ('src/domain','src/market','src/compliance','src/ledger') for p in pathlib.Path(d).rglob('*.py') for n in ast.walk(ast.parse(p.read_text())) if (isinstance(n, ast.Constant) and isinstance(n.value, float)) or (isinstance(n, ast.Name) and n.id=='float') or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id=='float')]; assert not hits, hits; print('AST_FLOAT_HITS: []')"
 
       - name: Run full test suite
         run: uv run pytest -v
+
+      - name: Run statistical perf benchmark (5 repeats)
+        run: uv run python -m scripts.perf --config configs/default.json --repeats 5 --attacks 2
 
       - name: Build production Docker image (timed)
         run: |
@@ -36,11 +43,23 @@ jobs:
           END=$(date +%s)
           echo "docker build elapsed: $((END - START))s"
 
-      - name: Run clean-container offline simulation (make run, timed)
+      - name: Run clean-container offline simulation twice, compare hashes, and verify-audit
         run: |
+          mkdir -p ci-reports/run1 ci-reports/run2
+          chmod 777 ci-reports ci-reports/run1 ci-reports/run2
           START=$(date +%s)
-          docker run --rm --network=none yubi-challenge-ps5:ci make run
+          docker run --rm --network=none -v "${PWD}/ci-reports/run1:/app/reports" yubi-challenge-ps5:ci sh -c "make run && make verify-audit"
           END=$(date +%s)
           ELAPSED=$((END - START))
-          echo "docker make run elapsed: ${ELAPSED}s"
+          echo "docker make run 1 + verify-audit elapsed: ${ELAPSED}s"
           test "${ELAPSED}" -lt 180
+          docker run --rm --network=none -v "${PWD}/ci-reports/run2:/app/reports" yubi-challenge-ps5:ci sh -c "make run && make verify-audit"
+          python3 -c '
+          import json
+          with open("ci-reports/run1/last_run_audit.json", encoding="utf-8") as f1, open("ci-reports/run2/last_run_audit.json", encoding="utf-8") as f2:
+              a, b = json.load(f1), json.load(f2)
+          assert a["expected_audit_head"] == b["expected_audit_head"], "Container audit_head mismatch"
+          assert a["expected_ledger_hash"] == b["expected_ledger_hash"], "Container ledger_hash mismatch"
+          print("DOCKER_DOUBLE_RUN_HASHES:", a["expected_audit_head"], a["expected_ledger_hash"])
+          '
+          uv run python -m src.report.cli verify-audit --audit-file ci-reports/run1/last_run_audit.json

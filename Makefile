@@ -1,7 +1,8 @@
 PYTHON ?= python
 IMAGE_NAME ?= yubi-challenge-ps5:latest
+PERF_REPEATS ?= 10
 
-.PHONY: run bench stress verify-audit test lint docker
+.PHONY: run bench stress verify-audit perf sweep demo-live test lint docker
 
 run:
 	$(PYTHON) -m src.report.cli run --config configs/default.json --attacks 2
@@ -15,12 +16,21 @@ stress:
 verify-audit:
 	$(PYTHON) -m src.report.cli verify-audit
 
+perf:
+	$(PYTHON) -m scripts.perf --config configs/default.json --repeats $(PERF_REPEATS) --attacks 2
+
+sweep:
+	$(PYTHON) -m scripts.scale_sweep
+
+demo-live:
+	$(PYTHON) -m scripts.demo_live
+
 test:
 	$(PYTHON) -m pytest -v
 
 lint:
-	$(PYTHON) -m ruff check src tests
-	$(PYTHON) -m mypy src tests
+	$(PYTHON) -m ruff check src tests scripts
+	$(PYTHON) -m mypy --strict src tests scripts
 
 docker:
 	docker build -t $(IMAGE_NAME) .

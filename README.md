@@ -3,13 +3,15 @@
 Deterministic, multi-agent Indian corporate bond portfolio management across **50 client accounts** over a **2-year (504-day) horizon**, built around strict structural separation:
 
 > **Agents PROPOSE. A deterministic, non-LLM Compliance Gate DISPOSES.**  
-> Only the `ComplianceGate` holds the private write capability to mutate the `Ledger`.
+> Only `ComplianceGate` holds the private write capability (`_GateWriteToken`) to mutate the `Ledger`.
+
+> **Synthetic Data Disclaimer:** All bonds, ratings, yields, client holdings, and corporate events are synthetically generated at runtime from a seed and config (`configs/default.json`). Transition probabilities and spreads are stylized and **not calibrated to S&P historical data**. No external network or API keys are required or permitted at runtime.
 
 ---
 
 ## Architecture & Daily Execution Flow
 
-```
+```text
   [MarketSimulator]  (Vasicek base rate + credit spreads + Markov transitions + shocks)
           │
           ▼  (step_day -> DCF pricing -> coupons & maturity redemptions)
@@ -32,59 +34,76 @@ Deterministic, multi-agent Indian corporate bond portfolio management across **5
 
 ## One-Command Execution (`< 3 minutes`, Zero Network, Zero API Keys)
 
+**Evaluation command note:** `make run` (or `python -m src.report.cli run` inside Windows without GNU `make`) is the primary **evaluation command**. The `< 3 minutes` offline runtime budget applies to default `make run` (`configs/default.json`: `50` clients, `50` bonds, `504` days, `attacks=2`). `make bench` (`20` parallel seeds), `make perf` (statistical repeats), `make sweep` (`25x25..200x200` measured sweep; `500`-client `10x` runtime `344.5s` is **projected from a fitted curve, not measured**), `make stress`, and `make demo-live` are supplemental analysis harnesses.
+
 ```bash
-# 1. Production container (runs `make run` offline)
+# 1. Production container (installs runtime-only requirements.lock, runs offline)
 docker build -t yubi-challenge-ps5 . && docker run --rm --network=none yubi-challenge-ps5
 
-# 2. Local Makefile run (bounded adversarial load: 50 clients, 504 days gated run, <= 60s)
+# 2. POSIX Makefile evaluation command
 make run
 
-# 3. Direct Python module fallback (with uv or activated Python 3.12 venv)
+# 3. Direct Python module execution (Windows / uv / clean venv)
 uv run python -m src.report.cli run
 # or
-python -m src run
+python -m src.report.cli run --config configs/default.json --attacks 2
 ```
 
-### Separate Benchmark, Stress, Audit & Verification Commands
+### Expected Output (`seed=42`, `configs/default.json`, `attacks=2`)
+```text
+==================== FINAL DEMO SUMMARY ====================
+  Gate-Allowed Breaches: 0 (Baseline Breaches: 12720)
+  Oracle Disagreements : 0
+  Audit Verification   : PASS (SHA-256 chain valid)
+  Audit Head Hash      : 103e4d4926260723c9d0022b05808985dd8b6977785acbceb14d9b4700e02afa
+  Ledger State Hash    : 9a76cdbabad2c0f854476e64507f9cd764c1ffd9a95a75f0971666c9e68735a9
+  Single-Process Time  : ...s (baseline=...s)
+  HTML Report          : reports/report.html
+  Audit Bundle         : reports/last_run_audit.json
+============================================================
+```
+
+---
+
+## Makefile Targets & Verification Commands
+
+| Target / Command | Purpose |
+| :--- | :--- |
+| `make run` (`python -m src.report.cli run`) | **Evaluation command.** Runs the 50-client × 504-day single-process gated simulation + paired baseline comparison, writes `reports/report.html` and `reports/last_run_audit.json`. |
+| `make bench` (`python -m src.report.cli bench`) | Runs `20` parallel seeds (`attacks=2`) across gated vs `R1–R6` disabled baseline with `95%` t-distribution confidence intervals. |
+| `make stress` (`python -m src.report.cli stress`) | Runs 4 stress scenarios (`rate_plus_300bps`, `sector_default_cluster`, `multi_bond_liquidity_freeze`, `downgrade_wave`). |
+| `make perf` (`python -m scripts.perf`) | Runs `10` single-process repeats (`PERF_REPEATS=5` in CI) reporting median, IQR, min, max, and bootstrap `95%` median CI for gated vs baseline separately. |
+| `make sweep` (`python -m scripts.scale_sweep`) | Dynamic workload scaling sweep across `25x25`, `50x50`, `100x100`, `200x200` over `504` days with power-law fit. |
+| `make verify-audit` | Cryptographically verifies `reports/last_run_audit.json` hash chain and full ledger replay parity. |
+| `make demo-live` (`python -m scripts.demo_live`) | Live defense walkthrough: `--max-issuer-bps 2500`, `--max-sector-bps 1500`, disabling `R5` to watch `test_I1` fail, and restoring cleanly. |
+| `make test` (`uv run pytest -v`) | Full automated suite (`invariants/`, `property/`, `adversarial/`, `unit/`). Tests route artifacts to `tmp_path` and never overwrite `reports/`. |
+| `make lint` | Runs `ruff check src tests scripts` and `mypy --strict src tests scripts`. |
+| `make docker` | Builds `Dockerfile` and executes `--network=none` container offline. |
+
+Extra diagnostic commands:
 ```bash
-# 20-seed parallel benchmark suite with 95% confidence intervals vs baseline
-make bench        # or: uv run python -m src.report.cli bench
-
-# Named stress scenarios (rate +300bps, sector default cluster, multi-bond freeze, downgrade wave)
-make stress       # or: uv run python -m src.report.cli stress
-
-# Cryptographic audit-log & ledger replay verification + plain-language proposal trace
-make verify-audit # or: uv run python -m src.report.cli verify-audit
 uv run python -m src.report.cli explain <proposal_id>
-
-# CLI parameter overrides (example)
-uv run python -m src.report.cli run --seed 7 --max-issuer-bps 1200 --liquidity-days 3
-
-# Full invariant, Hypothesis property, adversarial, and unit test suite
-make test         # or: uv run pytest -v
-
-# Validate and simulate external hand-crafted CSV data (examples/bonds.csv, examples/clients.csv)
+uv run python -m scripts.run_mutants          # Rule R0..R6, boundary B01..B14, and hardening mutants
 uv run pytest tests/unit/test_group1_upgrades.py -k examples
-
-# Lint and strict static type checks
-make lint         # or: uv run ruff check src tests && uv run mypy src tests
 ```
-Note: `make run` generates a deterministic offline dashboard at `reports/report.html` and audit bundle at `reports/last_run_audit.json`.
 
 ---
 
 ## Repository Layout
 ```text
 yubi-challenge-/
-├── .github/workflows/ci.yml  # CI: lint, typecheck, pytest, timed docker build + make run
+├── .github/workflows/ci.yml  # CI: ruff, mypy --strict, AST float check, pytest, 5x perf, 2x offline Docker hash parity
+├── .dockerignore             # Excludes .venv, .git, reports, caches, tests from image build context
 ├── configs/default.json      # Versioned RuleSetConfig + shock schedule + buffer/sizing defaults
 ├── examples/                 # Hand-made bonds.csv & clients.csv external schema samples
-├── Dockerfile                # Pinned python:3.12.15-slim runtime-only container
-├── Makefile                  # run, bench, test, lint, docker targets
-├── pyproject.toml / uv.lock  # Pinned Python 3.12 dependencies
-├── requirements.lock         # Pinned runtime-only dependencies for Docker
+├── Dockerfile                # Pinned python:3.12.15-slim runtime-only container (pip -r requirements.lock)
+├── Makefile                  # run, bench, stress, verify-audit, perf, sweep, demo-live, test, lint, docker
+├── pyproject.toml / uv.lock  # Pinned Python 3.12 dependencies + dev suite
+├── requirements.lock         # Pinned runtime-only dependencies for Docker & clean installs
 ├── AI_NOTES.md               # Running log of real bugs caught & diagnosed
-├── SUBMISSION.md             # Technical write-up (<= 800 words)
+├── DEFENSE.md                # Live technical defense guide, rule/mutant map, and modified-constraints cookbook
+├── SUBMISSION.md             # Concise engineering write-up (<= 800 words)
+├── scripts/                  # perf.py, scale_sweep.py, demo_live.py, run_mutants.py
 ├── src/                      # Modular domain, market, data, compliance, agents, ledger, engine, report
 └── tests/                    # invariants/ (I1..I13), property/, adversarial/, unit/
 ```

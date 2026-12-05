@@ -48,5 +48,70 @@ def test_cli_run_and_bench_entrypoints(tmp_path: Path, capsys: object) -> None:
         ),
         encoding="utf-8",
     )
-    assert main(["run", "--config", str(cfg_path), "--attacks", "1"]) == 0
+    assert (
+        main(
+            [
+                "run",
+                "--config",
+                str(cfg_path),
+                "--attacks",
+                "1",
+                "--audit-out",
+                str(tmp_path / "audit.json"),
+                "--html-out",
+                str(tmp_path / "report.html"),
+            ]
+        )
+        == 0
+    )
     assert main(["bench", "--config", str(cfg_path), "--attacks", "2"]) == 0
+
+
+def test_cli_tests_leave_reports_dir_untouched(tmp_path: Path) -> None:
+    """Verify CLI invocations routed to tmp_path never create or alter reports/ artifacts."""
+    root = Path(__file__).resolve().parents[2]
+    reports_dir = root / "reports"
+    before: dict[str, tuple[int, int]] = {}
+    if reports_dir.exists():
+        for p in sorted(reports_dir.rglob("*")):
+            if p.is_file():
+                st = p.stat()
+                before[str(p.relative_to(reports_dir))] = (st.st_mtime_ns, st.st_size)
+
+    cfg_path = tmp_path / "iso.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "seed": 11,
+                "num_clients": 3,
+                "num_bonds": 6,
+                "horizon_days": 8,
+                "adversarial_attacks_per_client_day": 1,
+                "proposer_soft_buffer_bps": 500,
+                "shocks": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert (
+        main(
+            [
+                "run",
+                "--config",
+                str(cfg_path),
+                "--audit-out",
+                str(tmp_path / "last_run_audit.json"),
+                "--html-out",
+                str(tmp_path / "report.html"),
+            ]
+        )
+        == 0
+    )
+
+    after: dict[str, tuple[int, int]] = {}
+    if reports_dir.exists():
+        for p in sorted(reports_dir.rglob("*")):
+            if p.is_file():
+                st = p.stat()
+                after[str(p.relative_to(reports_dir))] = (st.st_mtime_ns, st.st_size)
+    assert after == before
